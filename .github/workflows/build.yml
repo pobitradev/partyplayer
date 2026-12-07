@@ -1,10 +1,8 @@
 name: build
 
-
 on:
   - push
   - pull_request
-
 
 jobs:
   linux:
@@ -18,17 +16,14 @@ jobs:
           java-version: '17'
           distribution: temurin
 
-
       - name: Export env vars
         run: buildscripts/include/ci.sh export >>$GITHUB_ENV
-
 
       - uses: actions/cache@v6
         with:
           path: gh-cache/
           key: "${{ env.CACHE_IDENTIFIER }}"
           enableCrossOsArchive: true
-
 
       - name: Install packages
         run: |
@@ -37,8 +32,49 @@ jobs:
           sudo pip3 install meson
           python3 -m pip install --quiet pillow
 
-
       - name: Restore Gradle wrapper jar (binary, not stored in repo)
         run: |
           curl -sSL -o gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/master/gradle/wrapper/gradle-wrapper.jar
           unzip -l gradle/wrapper/gradle-wrapper.jar | head -5
+
+      - name: Generate Party Player launcher icons
+        run: python3 buildscripts/partyplayer-icons.py
+
+      - name: Download or build deps
+        run: |
+          mkdir -p "$CACHE_FOLDER"
+          buildscripts/include/ci.sh install
+        env:
+          CACHE_MODE: "folder"
+          CACHE_FOLDER: "${{ github.workspace }}/gh-cache"
+
+      - name: Build
+        run: |
+          buildscripts/include/ci.sh build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: partyplayer-arm64-v8a-release-unsigned
+          path: app/build/outputs/apk/default/release/app-default-arm64-v8a-release-unsigned.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: partyplayer-universal-release-unsigned
+          path: app/build/outputs/apk/default/release/app-default-universal-release-unsigned.apk
+          if-no-files-found: error
+
+      - name: Publish Release v1.0 (unsigned APKs)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          gh release create v1.0 \
+            app/build/outputs/apk/default/release/app-default-arm64-v8a-release-unsigned.apk \
+            app/build/outputs/apk/default/release/app-default-universal-release-unsigned.apk \
+            --title "Party Player v1.0" \
+            --notes "Party Player v1.0 - mpv-based player (fork of mpv-android master 2353421). These APKs are UNSIGNED build outputs; the signed release is published separately." \
+          || gh release upload v1.0 \
+            app/build/outputs/apk/default/release/app-default-arm64-v8a-release-unsigned.apk \
+            app/build/outputs/apk/default/release/app-default-universal-release-unsigned.apk \
+            --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

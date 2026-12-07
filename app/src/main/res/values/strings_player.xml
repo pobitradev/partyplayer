@@ -5,7 +5,8 @@
     <!-- Camera rail (Watch Together UI shell — live call arrives in v1.2) -->
     <string name="rail_her">Her</string>
     <string name="rail_you">You</string>
-    <string name="rail_note">Watch Together · v1.2</string>
+    <string name="rail_note">Watch Together</string>
+    <string name="rail_camera_off">Camera off</string>
     <string name="rail_chat_toast">Watch Together arrives in v1.2</string>
     <string name="rail_collapse">Hide camera rail</string>
     <string name="rail_expand">Show camera rail</string>

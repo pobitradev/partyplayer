@@ -374,6 +374,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             result.putExtra("duration", psc.duration.toInt())
         }
         setResult(code, result)
+        // v1.1.1: release the playback landscape lock so the home screen
+        // follows the device orientation again after exiting the player.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         finish()
     }
 
@@ -1107,6 +1110,27 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 0
             }
             rightMargin = leftMargin
+        }
+
+        // v1.1.1: re-cap the camera rail for the new screen width (fix 2)
+        updateRailWidth()
+    }
+
+    /**
+     * v1.1.1 (fix 2): the camera rail must never eat the movie. The layout
+     * already caps it at 160dp, but in portrait 160dp is ~40% of the
+     * screen (the v1.1 screenshot: rail ≈ 38% wide). Cap the rail at
+     * 160dp AND at ~15% of the current screen width, whichever is
+     * smaller — on a 1080p phone in landscape that is ~137dp (15% of
+     * ~914dp), and in portrait it shrinks to a sliver instead of
+     * swallowing the video. Called from onConfigurationChanged, which
+     * also runs once from onCreate.
+     */
+    private fun updateRailWidth() {
+        val screenWidthDp = resources.configuration.screenWidthDp
+        val railDp = minOf(160, (screenWidthDp * 0.15f).toInt())
+        binding.railSection.updateLayoutParams<ViewGroup.LayoutParams> {
+            width = Utils.convertDp(this@MPVActivity, railDp.toFloat())
         }
     }
 
@@ -1979,6 +2003,12 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             Utils.viewGroupReorder(binding.controlsTitleGroup, arrayOf(R.id.titleTextView, R.id.minorTitleTextView))
             updateMetadataDisplay()
 
+            // v1.1.1: audio has no picture to fill a landscape screen —
+            // release the playback landscape lock (auto mode only; an
+            // explicit user orientation setting is never overridden).
+            if (autoRotationMode == "auto")
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
             showControls()
         } else {
             Utils.viewGroupMove(buttonGroup, R.id.prevBtn, seekbarGroup, 0)
@@ -2087,7 +2117,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         binding.nextBtn.imageTintList = ColorStateList.valueOf(if (plPos == plCount-1) g else w)
     }
 
-    private fun updateOrientation(initial: Boolean = false) {
+    private fun updateOrientation(initial: Boolean = false, aspect: Double? = null) {
         // screen orientation is fixed (Android TV)
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_PORTRAIT))
             return
@@ -2100,12 +2130,29 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
+        } else if (initial) {
+            // v1.1.1: Party Player is a landscape video player (Cinehook
+            // auto-landscape). Lock to sensor landscape as soon as playback
+            // starts instead of waiting for the first video-params event:
+            // the old code returned here with no video loaded yet
+            // (vid == -1), and the aspect event could arrive before the
+            // video track was known, so a landscape video stayed squeezed
+            // into a portrait band with huge black bars. The aspect
+            // correction below still fixes this up for portrait videos.
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        if (initial || player.vid == -1)
+        // With no aspect delivered and no video track yet there is nothing
+        // to correct against — the startup lock above stands.
+        if (initial || (aspect == null && player.vid == -1))
             return
 
-        val ratio = player.getVideoAspect()?.toFloat() ?: 0f
-        if (ratio == 0f || ratio in (1f / ASPECT_RATIO_MIN) .. ASPECT_RATIO_MIN) {
+        val ratio = aspect?.toFloat() ?: player.getVideoAspect()?.toFloat() ?: 0f
+        if (ratio == 0f) {
+            // aspect not known yet — keep whatever lock is already in place
+            // (the startup landscape lock); do not release it.
+            return
+        }
+        if (ratio in (1f / ASPECT_RATIO_MIN) .. ASPECT_RATIO_MIN) {
             // video is square, let Android do what it wants
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             return
@@ -2241,7 +2288,14 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         if (!activityIsForeground) return
         when (property) {
             "duration/full" -> updatePlaybackDuration(psc.durationSec)
-            "video-params/aspect", "video-params/rotate" -> {
+            "video-params/aspect" -> {
+                // v1.1.1: pass the delivered aspect — re-reading the
+                // property here raced with track selection (vid == -1 /
+                // aspect still 0) and the landscape lock never fired.
+                updateOrientation(aspect = value)
+                updatePiPParams()
+            }
+            "video-params/rotate" -> {
                 updateOrientation()
                 updatePiPParams()
             }
@@ -2353,6 +2407,13 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             if (this.statsLuaMode > 0 && !playbackHasStarted) {
                 MPVLib.command(arrayOf("script-binding", "stats/display-page-${this.statsLuaMode}-toggle"))
             }
+
+            // v1.1.1: show the transport once when playback starts, so the
+            // player never opens looking control-less (they still auto-fade
+            // after CONTROLS_DISPLAY_TIMEOUT; a tap brings them back).
+            // Posted to the UI thread: mpv events arrive off-main-thread.
+            if (!playbackHasStarted)
+                eventUiHandler.post { showControls() }
 
             playbackHasStarted = true
         }

@@ -309,7 +309,9 @@
 
         <!-- (b) CAMERA RAIL — Watch Together UI shell (v1.1: placeholders only,
              live video call + chat arrive in v1.2). Separate section beside the
-             player, flush against it, round outer corners. -->
+             player, flush against it, round outer corners.
+             v1.1.1: 160dp here is the ABSOLUTE cap; MPVActivity.updateRailWidth()
+             further caps it at ~15% of the screen width at runtime. -->
         <FrameLayout
             android:id="@+id/railSection"
             android:layout_width="160dp"
@@ -330,12 +332,30 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_placeholder">
 
-                    <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                    <!-- v1.1.1 (fix 4): a bare silhouette reads as broken.
+                         The empty state is now explicit: dimmed icon +
+                         "Camera off" label under it, name chip kept. -->
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
                         android:layout_gravity="center"
-                        app:srcCompat="@drawable/ic_person_24dp"
-                        app:tint="#3d3d3d" />
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <ImageView
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            app:srcCompat="@drawable/ic_person_24dp"
+                            app:tint="#3d3d3d" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/rail_camera_off"
+                            android:textColor="#9a9a9a"
+                            android:textSize="12sp" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -366,12 +386,28 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_placeholder">
 
-                    <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                    <!-- v1.1.1 (fix 4): same intentional empty state as Her. -->
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
                         android:layout_gravity="center"
-                        app:srcCompat="@drawable/ic_person_24dp"
-                        app:tint="#3d3d3d" />
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <ImageView
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            app:srcCompat="@drawable/ic_person_24dp"
+                            app:tint="#3d3d3d" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/rail_camera_off"
+                            android:textColor="#9a9a9a"
+                            android:textSize="12sp" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"

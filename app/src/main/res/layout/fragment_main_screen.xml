@@ -59,12 +59,12 @@
             android:layout_marginTop="20dp"
             android:background="@drawable/bg_card_home"
             android:orientation="horizontal"
-            android:padding="20dp">
+            android:padding="16dp">
 
             <View
                 android:layout_width="6dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="12dp"
                 android:background="@drawable/bg_stripe_home" />
 
             <LinearLayout
@@ -95,34 +95,50 @@
                     android:layout_marginTop="16dp"
                     android:orientation="horizontal">
 
+                    <!-- v1.1.1 (fix 6): "Create Party Room" wrapped to two lines
+                         and the second line was clipped by the 52dp height.
+                         Create gets the wider share (1.2 vs 0.8), text drops
+                         to 14sp, and both buttons are singleLine + autosize
+                         (12–14sp) so the label can never wrap or clip again
+                         on any width. Button text is unchanged. -->
                     <Button
                         android:id="@+id/createPartyBtn"
                         android:layout_width="0dp"
                         android:layout_height="52dp"
-                        android:layout_weight="1"
+                        android:layout_weight="1.2"
                         android:background="@drawable/bg_btn_primary_home"
                         android:drawableStart="@drawable/ic_home_link_24"
-                        android:drawablePadding="8dp"
+                        android:drawablePadding="6dp"
+                        android:singleLine="true"
                         android:text="@string/home_create_room"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="14sp"
+                        app:autoSizeMinTextSize="12sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
 
                     <Button
                         android:id="@+id/joinRoomBtn"
                         android:layout_width="0dp"
                         android:layout_height="52dp"
                         android:layout_marginStart="12dp"
-                        android:layout_weight="1"
+                        android:layout_weight="0.8"
                         android:background="@drawable/bg_btn_outline_home"
                         android:drawableStart="@drawable/ic_home_lock_24"
-                        android:drawablePadding="8dp"
+                        android:drawablePadding="6dp"
+                        android:singleLine="true"
                         android:text="@string/home_join_room"
                         android:textAllCaps="false"
                         android:textColor="@color/astryx_text"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="14sp"
+                        app:autoSizeMinTextSize="12sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
 
                 </LinearLayout>
 

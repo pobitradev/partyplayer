@@ -11,6 +11,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Restore executable bits (API pushes lose them)
         run: chmod +x buildscripts/*.sh buildscripts/include/*.sh buildscripts/scripts/*.sh gradlew
+
+      - name: Restore jniLibs symlink (API pushes drop symlinks)
+        run: ln -sfn libs app/src/main/jniLibs
       - uses: actions/setup-java@v6
         with:
           java-version: '17'
@@ -51,6 +54,13 @@ jobs:
       - name: Build
         run: |
           buildscripts/include/ci.sh build
+
+      - name: Verify release APKs contain native libs
+        run: |
+          for apk in app/build/outputs/apk/default/release/app-default-arm64-v8a-release-unsigned.apk app/build/outputs/apk/default/release/app-default-universal-release-unsigned.apk; do
+            echo "== $apk"
+            unzip -l "$apk" | grep -E 'lib/[^/]+/libmpv\.so' || { echo "ERROR: $apk has no libmpv.so"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v7
         with:

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.1 subtitle style sheet: font size, border size, colour.
+     Maps to mpv properties sub-font-size, sub-border-size, sub-color. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/sub_style_font_size"
+        android:textColor="#f5f5f5"
+        android:textSize="14sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <SeekBar
+            android:id="@+id/subStyleFontSeek"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:max="90"
+            android:progressTint="#7a2233"
+            android:thumbTint="#7a2233" />
+
+        <TextView
+            android:id="@+id/subStyleFontValue"
+            android:layout_width="48dp"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:textColor="#f5f5f5"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/sub_style_border_size"
+        android:textColor="#f5f5f5"
+        android:textSize="14sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <SeekBar
+            android:id="@+id/subStyleBorderSeek"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:max="10"
+            android:progressTint="#7a2233"
+            android:thumbTint="#7a2233" />
+
+        <TextView
+            android:id="@+id/subStyleBorderValue"
+            android:layout_width="48dp"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:textColor="#f5f5f5"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/sub_style_color"
+        android:textColor="#f5f5f5"
+        android:textSize="14sp" />
+
+    <RadioGroup
+        android:id="@+id/subStyleColorGroup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/subColorWhite"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/sub_color_white"
+            android:textColor="#ffffff" />
+
+        <RadioButton
+            android:id="@+id/subColorYellow"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/sub_color_yellow"
+            android:textColor="#ffff00" />
+
+        <RadioButton
+            android:id="@+id/subColorCyan"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/sub_color_cyan"
+            android:textColor="#00ffff" />
+
+        <RadioButton
+            android:id="@+id/subColorRed"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/sub_color_red"
+            android:textColor="#ff5555" />
+    </RadioGroup>
+
+</LinearLayout>

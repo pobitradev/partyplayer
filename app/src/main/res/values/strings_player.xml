@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Party Player v1.1 player-screen strings. New strings live ONLY here;
+     strings.xml is untouched. -->
+<resources>
+    <!-- Camera rail (Watch Together UI shell — live call arrives in v1.2) -->
+    <string name="rail_her">Her</string>
+    <string name="rail_you">You</string>
+    <string name="rail_note">Watch Together · v1.2</string>
+    <string name="rail_chat_toast">Watch Together arrives in v1.2</string>
+    <string name="rail_collapse">Hide camera rail</string>
+    <string name="rail_expand">Show camera rail</string>
+    <string name="rail_chat">Chat</string>
+
+    <!-- A-B repeat -->
+    <string name="ab_repeat">A–B repeat</string>
+    <string name="ab_repeat_state_off">A–B repeat: off</string>
+    <string name="ab_repeat_state_a">A–B repeat: A set</string>
+    <string name="ab_repeat_state_on">A–B repeat: on</string>
+    <string name="ab_toast_a_set">A–B: point A set at %1$s</string>
+    <string name="ab_toast_b_set">A–B: looping %1$s – %2$s</string>
+    <string name="ab_toast_b_before_a">Point B must be after point A</string>
+    <string name="ab_toast_cleared">A–B repeat cleared</string>
+
+    <!-- Sleep timer -->
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_off">Sleep timer: off</string>
+    <string name="sleep_timer_remaining">Sleep timer: %1$d min left</string>
+    <string name="sleep_timer_set">Sleep timer set: %1$d min — playback will pause</string>
+    <string name="sleep_timer_cancelled">Sleep timer cancelled</string>
+    <string name="sleep_timer_done">Sleep timer finished — paused</string>
+    <string name="sleep_15">15 minutes</string>
+    <string name="sleep_30">30 minutes</string>
+    <string name="sleep_45">45 minutes</string>
+    <string name="sleep_60">60 minutes</string>
+    <string name="sleep_off">Off</string>
+
+    <!-- Volume boost (above 100%) -->
+    <string name="volume_boost">Volume boost</string>
+    <string name="volume_boost_format" translatable="false">%1$.0f%%</string>
+    <string name="volume_boost_toast">Volume boost: %1$d%%</string>
+
+    <!-- Subtitle style sheet -->
+    <string name="sub_style">Subtitle style</string>
+    <string name="sub_style_font_size">Font size</string>
+    <string name="sub_style_border_size">Border size</string>
+    <string name="sub_style_color">Colour</string>
+    <string name="sub_color_white">White</string>
+    <string name="sub_color_yellow">Yellow</string>
+    <string name="sub_color_cyan">Cyan</string>
+    <string name="sub_color_red">Red</string>
+</resources>

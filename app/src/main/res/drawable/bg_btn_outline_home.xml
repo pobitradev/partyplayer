@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Astryx outline pill button: transparent with burgundy stroke (v1.1 home). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#00000000" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/primary" />
+    <corners android:radius="28dp" />
+</shape>

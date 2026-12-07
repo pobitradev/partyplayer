@@ -31,13 +31,24 @@
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowBackground">@color/astryx_bg</item>
     </style>
 
     <!-- theme for preferences -->
     <style name="AppTheme.Preference" parent="Theme.Material3.DayNight">
         <item name="toolbarStyle">@style/AppTheme.Toolbar.Style</item>
         <item name="alertDialogTheme">@style/AppTheme.Preference.AlertDialog</item>
+
+        <!-- Astryx re-tint: dark surfaces, burgundy accent, light text -->
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/astryx_text</item>
+        <item name="colorSecondary">@color/accent</item>
+        <item name="colorSurface">@color/astryx_surface</item>
+        <item name="colorOnSurface">@color/astryx_text</item>
+        <item name="colorSurfaceVariant">@color/astryx_surface</item>
+        <item name="colorOnSurfaceVariant">@color/astryx_muted</item>
+        <item name="android:colorBackground">@color/astryx_bg</item>
+        <item name="android:windowBackground">@color/astryx_bg</item>
     </style>
 
     <style name="AppTheme.Toolbar.Style" parent="Widget.Material3.Toolbar">

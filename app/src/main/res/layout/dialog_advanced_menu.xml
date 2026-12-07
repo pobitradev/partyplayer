@@ -169,6 +169,30 @@
             android:text="@string/aspect_ratio"
             android:textAllCaps="false" />
 
+        <!-- v1.1: volume boost above 100% + subtitle style sheet -->
+        <TableRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <Button
+                android:id="@+id/volumeBoostBtn"
+                style="@style/Widget.AppCompat.Button.Borderless"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/volume_boost"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/subStyleBtn"
+                style="@style/Widget.AppCompat.Button.Borderless"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/sub_style"
+                android:textAllCaps="false" />
+        </TableRow>
+
     </LinearLayout>
 
 </ScrollView>

@@ -44,6 +44,30 @@
         android:text="@string/resume_bg_playback"
         android:textAllCaps="false" />
 
+    <!-- v1.1: A-B repeat + sleep timer (button text is set live in code) -->
+    <TableRow
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <Button
+            android:id="@+id/abRepeatBtn"
+            style="@style/Widget.AppCompat.Button.Borderless"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/ab_repeat_state_off"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/sleepTimerBtn"
+            style="@style/Widget.AppCompat.Button.Borderless"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/sleep_timer_off"
+            android:textAllCaps="false" />
+    </TableRow>
+
     <TableRow
         android:id="@+id/rowChapter"
         android:layout_width="match_parent"

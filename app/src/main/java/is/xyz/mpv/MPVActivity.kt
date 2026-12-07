@@ -31,7 +31,9 @@ import androidx.core.content.ContextCompat
 import android.view.*
 import android.view.ViewGroup.MarginLayoutParams
 import android.widget.Button
+import android.widget.RadioGroup
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.annotation.DrawableRes
@@ -186,6 +188,20 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     private var newIntentReplace = false
 
     private var smoothSeekGesture = false
+
+    /* v1.1 party rail (Watch Together UI shell) */
+    private var railExpanded = true
+
+    /* v1.1 resume: the EXACT string passed to playFile()/loadfile for the
+       file currently playing. This is the ResumeStore key — for library
+       videos it is the content:// MediaStore URI — so it must be the
+       launch string, not a re-derived path. Updated on playlist moves. */
+    private var currentFilePath: String? = null
+
+    /* v1.1 sleep timer: pauses playback when it fires */
+    private val sleepTimerHandler = Handler(Looper.getMainLooper())
+    private var sleepTimerRunnable: Runnable? = null
+    private var sleepTimerEndMs = 0L
     /* * */
 
     @SuppressLint("ClickableViewAccessibility")
@@ -202,6 +218,11 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             topPiPBtn.setOnClickListener { goIntoPiP() }
             topMenuBtn.setOnClickListener { openTopMenu() }
             unlockBtn.setOnClickListener { unlockUI() }
+            // v1.1 party rail: chevron retracts/expands, chat is a v1.2 placeholder
+            railChevronBtn.setOnClickListener { setRailExpanded(false) }
+            railChatBtn.setOnClickListener { showToast(getString(R.string.rail_chat_toast)) }
+            railExpandBtn.setOnClickListener { setRailExpanded(true) }
+            railCollapsedChatBtn.setOnClickListener { showToast(getString(R.string.rail_chat_toast)) }
             playbackDurationTxt.setOnClickListener {
                 useTimeRemaining = !useTimeRemaining
                 updatePlaybackPos(psc.positionSec)
@@ -302,6 +323,20 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             return
         }
 
+        // v1.1 resume: remember the exact string passed to playFile() — the
+        // ResumeStore key — and seek to a saved position for this file.
+        currentFilePath = filepath
+        // An explicit position from the caller wins over resume.
+        val explicitPosition = if (intent.action == Intent.ACTION_VIEW)
+            intent.extras?.getInt("position", 0) ?: 0
+        else
+            0
+        if (explicitPosition <= 0) {
+            findResumeStart(filepath)?.let { start ->
+                onloadCommands.add(arrayOf("set", "file-local-options/start", start.toString()))
+            }
+        }
+
         player.addObserver(this)
         player.initialize(filesDir.path, cacheDir.path)
         player.playFile(filepath)
@@ -371,6 +406,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         // take the background service with us
         stopServiceRunnable.run()
 
+        // a pending sleep timer must not fire on a destroyed player
+        cancelSleepTimer(announce = false)
+
         player.removeObserver(this)
         player.destroy()
         super.onDestroy()
@@ -389,6 +427,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
         if (!activityIsForeground && didResumeBackgroundPlayback) {
             if (this.newIntentReplace) {
+                currentFilePath = filepath
                 MPVLib.command(arrayOf("loadfile", filepath, "replace"))
                 showToast(getString(R.string.notice_file_play))
             } else {
@@ -397,6 +436,11 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             }
             moveTaskToBack(true)
         } else {
+            currentFilePath = filepath
+            // v1.1 resume: same lookup as on launch (singleTask re-delivery)
+            findResumeStart(filepath)?.let { start ->
+                onloadCommands.add(arrayOf("set", "file-local-options/start", start.toString()))
+            }
             MPVLib.command(arrayOf("loadfile", filepath))
         }
     }
@@ -569,6 +613,11 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     }
 
     private fun savePosition() {
+        // v1.1: record resume in the local on-device ResumeStore (home
+        // "Continue Watching"). Local only, no server. This runs even when
+        // the mpv watch-later pref below is off — leaving the player is
+        // the trigger.
+        saveResumeEntry()
         if (!shouldSavePosition)
             return
         if (MPVLib.getPropertyBoolean("eof-reached") ?: true) {
@@ -576,6 +625,50 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             return
         }
         MPVLib.command(arrayOf("write-watch-later-config"))
+    }
+
+    /**
+     * v1.1 resume: save where playback stopped so the home screen can offer
+     * "Continue Watching". Skips finished files and files with no duration.
+     * Position/duration are Int seconds; mpv time-pos is double seconds,
+     * converted via the playback-state cache (psc.positionSec/durationSec).
+     * ResumeStore itself is implemented by the home agent with exactly the
+     * contract below — this file only calls it, it does not define it.
+     */
+    private fun saveResumeEntry() {
+        // Don't record a finished file as "continue watching".
+        if (MPVLib.getPropertyBoolean("eof-reached") == true)
+            return
+        // The exact string passed to playFile()/loadfile is the ResumeStore
+        // key; fall back to mpv's path property only if it was never set.
+        val path = currentFilePath ?: MPVLib.getPropertyString("path") ?: return
+        if (path.isBlank())
+            return
+        val duration = psc.durationSec
+        if (duration <= 0)
+            return
+        val position = psc.positionSec.coerceIn(0, duration)
+        ResumeStore.save(this, path, position, duration)
+    }
+
+    /**
+     * v1.1 resume lookup: returns the saved position (Int seconds) for the
+     * file being played, or null when there is nothing to resume from.
+     * Only an exact path match counts, and only with 0 < position < duration
+     * — fresh plays (no entry) are never seeked.
+     */
+    private fun findResumeStart(filepath: String): Int? {
+        val entries = try {
+            ResumeStore.load(this)
+        } catch (e: Exception) {
+            // A broken resume store must never break playback.
+            Log.w(TAG, "ResumeStore.load failed: $e")
+            return null
+        }
+        val entry = entries.firstOrNull { it.path == filepath } ?: return null
+        if (entry.position <= 0 || entry.position >= entry.duration)
+            return null
+        return entry.position
     }
 
     /**
@@ -1021,11 +1114,16 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         Log.v(TAG, "onPiPModeChanged($state)")
         if (state) {
             lockedUI = true
+            // v1.1: the party rail is not part of the PiP window
+            binding.railSection.visibility = View.GONE
+            binding.railCollapsedStrip.visibility = View.GONE
             hideControls()
             return
         }
 
         unlockUI()
+        // restore the rail to whatever state it was in before PiP
+        setRailExpanded(railExpanded)
         // For whatever stupid reason Android provides no good detection for when PiP is exited
         // so we have to do this shit <https://stackoverflow.com/questions/43174507/#answer-56127742>
         // If we don't exit the activity here it will stick around and not be retrievable from the
@@ -1348,11 +1446,14 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     data class MenuItem(@IdRes val idRes: Int, val handler: () -> Boolean)
     private fun genericMenu(
             @LayoutRes layoutRes: Int, buttons: List<MenuItem>, hiddenButtons: Set<Int>,
-            restoreState: StateRestoreCallback) {
+            restoreState: StateRestoreCallback,
+            onInflated: ((View) -> Unit)? = null) {
         lateinit var dialog: AlertDialog
 
         val builder = AlertDialog.Builder(this)
         val dialogView = LayoutInflater.from(builder.context).inflate(layoutRes, null)
+        // v1.1: lets callers set live button text (A-B state, sleep timer)
+        onInflated?.invoke(dialogView)
 
         for (button in buttons) {
             val buttonView = dialogView.findViewById<Button>(button.idRes)
@@ -1423,6 +1524,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                     moveTaskToBack(true)
                     false
                 },
+                MenuItem(R.id.abRepeatBtn) { cycleAbRepeat(); true },
+                MenuItem(R.id.sleepTimerBtn) { openSleepTimerDialog(restoreState); false },
                 MenuItem(R.id.chapterBtn) {
                     val chapters = player.loadChapters()
                     if (chapters.isEmpty())
@@ -1464,7 +1567,11 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             hiddenButtons.add(R.id.rowChapter)
         /******/
 
-        genericMenu(R.layout.dialog_top_menu, buttons, hiddenButtons, restoreState)
+        // v1.1: show the live A-B state and sleep-timer countdown on the buttons
+        genericMenu(R.layout.dialog_top_menu, buttons, hiddenButtons, restoreState) { dialogView ->
+            dialogView.findViewById<Button>(R.id.abRepeatBtn).text = abRepeatButtonText()
+            dialogView.findViewById<Button>(R.id.sleepTimerBtn).text = sleepTimerButtonText()
+        }
     }
 
     private fun genericPickerDialog(
@@ -1549,6 +1656,13 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             genericPickerDialog(picker, R.string.audio_delay, "audio-delay", restoreState)
             false
         })
+        // v1.1: volume boost above 100% + subtitle style sheet
+        buttons.add(MenuItem(R.id.volumeBoostBtn) {
+            openVolumeBoostDialog(restoreState); false
+        })
+        buttons.add(MenuItem(R.id.subStyleBtn) {
+            openSubStyleDialog(restoreState); false
+        })
         buttons.add(MenuItem(R.id.subDelayBtn) {
             val picker = SubDelayDialog(-600.0, 600.0)
             val dialog = with(AlertDialog.Builder(this)) {
@@ -1576,9 +1690,220 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             hiddenButtons.add(R.id.audioDelayBtn)
         if (player.sid == -1 && player.secondarySid == -1)
             hiddenButtons.addAll(arrayOf(R.id.subDelayBtn, R.id.rowSubSeek))
+        if (player.aid == -1)
+            hiddenButtons.add(R.id.volumeBoostBtn)
+        if (player.sid == -1 && player.secondarySid == -1)
+            hiddenButtons.add(R.id.subStyleBtn)
         /******/
 
         genericMenu(R.layout.dialog_advanced_menu, buttons, hiddenButtons, restoreState)
+    }
+
+    // v1.1 player features (party rail, A-B repeat, sleep timer, volume
+    // boost, subtitle style). Play/pause/seek/load paths are untouched so
+    // the v1.2 party bridge can hook into them without restructuring.
+
+    /**
+     * Party rail (Watch Together UI shell): the rail is a real layout
+     * section beside the player, never an overlay. Retracting it hides the
+     * section and the player section (weight 1) expands to full width.
+     * Live camera/call arrives in v1.2 — the tiles are placeholders.
+     */
+    private fun setRailExpanded(expanded: Boolean) {
+        railExpanded = expanded
+        binding.railSection.isVisible = expanded
+        binding.railCollapsedStrip.isVisible = !expanded
+    }
+
+    // A-B repeat (mpv ab-loop-a / ab-loop-b, double seconds; "no" clears).
+    // One tap per menu open: set A, then B, then clear.
+    private fun abLoopSet(prop: String): Boolean {
+        val v = MPVLib.getPropertyString(prop)
+        return !v.isNullOrEmpty() && v != "no"
+    }
+
+    private fun abRepeatButtonText(): String = when {
+        abLoopSet("ab-loop-a") && abLoopSet("ab-loop-b") ->
+            getString(R.string.ab_repeat_state_on)
+        abLoopSet("ab-loop-a") ->
+            getString(R.string.ab_repeat_state_a)
+        else ->
+            getString(R.string.ab_repeat_state_off)
+    }
+
+    private fun cycleAbRepeat() {
+        val now = player.timePos ?: 0.0
+        when {
+            !abLoopSet("ab-loop-a") -> {
+                MPVLib.setPropertyDouble("ab-loop-a", now)
+                showToast(getString(R.string.ab_toast_a_set, Utils.prettyTime(now.roundToInt())), true)
+            }
+            !abLoopSet("ab-loop-b") -> {
+                val aVal = MPVLib.getPropertyDouble("ab-loop-a") ?: now
+                if (now <= aVal) {
+                    showToast(getString(R.string.ab_toast_b_before_a), true)
+                    return
+                }
+                MPVLib.setPropertyDouble("ab-loop-b", now)
+                showToast(getString(R.string.ab_toast_b_set,
+                    Utils.prettyTime(aVal.roundToInt()), Utils.prettyTime(now.roundToInt())), true)
+            }
+            else -> {
+                MPVLib.setPropertyString("ab-loop-a", "no")
+                MPVLib.setPropertyString("ab-loop-b", "no")
+                showToast(getString(R.string.ab_toast_cleared), true)
+            }
+        }
+    }
+
+    // Sleep timer: pauses playback when it fires. Simple Handler timer;
+    // the activity handles config changes itself, so rotation keeps it.
+    private fun sleepTimerRemainingMin(): Int {
+        if (sleepTimerRunnable == null)
+            return 0
+        val ms = sleepTimerEndMs - SystemClock.uptimeMillis()
+        return if (ms > 0) ((ms + 59999) / 60000).toInt() else 0
+    }
+
+    private fun sleepTimerButtonText(): String {
+        val remaining = sleepTimerRemainingMin()
+        return if (remaining > 0)
+            getString(R.string.sleep_timer_remaining, remaining)
+        else
+            getString(R.string.sleep_timer_off)
+    }
+
+    private fun openSleepTimerDialog(restoreState: StateRestoreCallback) {
+        val options = arrayOf(
+            getString(R.string.sleep_15), getString(R.string.sleep_30),
+            getString(R.string.sleep_45), getString(R.string.sleep_60),
+            getString(R.string.sleep_off)
+        )
+        with (AlertDialog.Builder(this)) {
+            setTitle(R.string.sleep_timer)
+            setItems(options) { dialog, item ->
+                when (item) {
+                    0 -> startSleepTimer(15)
+                    1 -> startSleepTimer(30)
+                    2 -> startSleepTimer(45)
+                    3 -> startSleepTimer(60)
+                    else -> cancelSleepTimer()
+                }
+                dialog.dismiss()
+            }
+            setOnDismissListener { restoreState() }
+            create().show()
+        }
+    }
+
+    private fun startSleepTimer(minutes: Int) {
+        cancelSleepTimer(announce = false)
+        sleepTimerEndMs = SystemClock.uptimeMillis() + minutes * 60_000L
+        sleepTimerRunnable = Runnable {
+            sleepTimerRunnable = null
+            sleepTimerEndMs = 0L
+            player.paused = true
+            showToast(getString(R.string.sleep_timer_done))
+        }
+        sleepTimerHandler.postDelayed(sleepTimerRunnable!!, minutes * 60_000L)
+        showToast(getString(R.string.sleep_timer_set, minutes))
+    }
+
+    private fun cancelSleepTimer(announce: Boolean = true) {
+        val hadTimer = sleepTimerRunnable != null
+        sleepTimerRunnable?.let { sleepTimerHandler.removeCallbacks(it) }
+        sleepTimerRunnable = null
+        sleepTimerEndMs = 0L
+        if (announce && hadTimer)
+            showToast(getString(R.string.sleep_timer_cancelled))
+    }
+
+    /**
+     * Volume boost above 100%: mpv caps `volume` at `volume-max` (default
+     * 130), so raising both together is what actually makes playback
+     * louder. Slider 100–200%; the value shown on open is the current
+     * mpv volume.
+     */
+    private fun openVolumeBoostDialog(restoreState: StateRestoreCallback) {
+        val slider = SliderPickerDialog(100.0, 200.0, 1, R.string.volume_boost_format)
+        val dialog = with (AlertDialog.Builder(this)) {
+            setTitle(R.string.volume_boost)
+            val inflater = LayoutInflater.from(context)
+            setView(slider.buildView(inflater))
+            setPositiveButton(R.string.dialog_ok) { _, _ ->
+                slider.number?.let {
+                    val boost = it.toInt().coerceIn(100, 200)
+                    val currentMax = MPVLib.getPropertyDouble("volume-max") ?: 130.0
+                    if (boost > currentMax)
+                        MPVLib.setPropertyDouble("volume-max", boost.toDouble())
+                    MPVLib.setPropertyDouble("volume", boost.toDouble())
+                    showToast(getString(R.string.volume_boost_toast, boost))
+                }
+            }
+            setNegativeButton(R.string.dialog_cancel) { dialog, _ -> dialog.cancel() }
+            setOnDismissListener { restoreState() }
+            create()
+        }
+        slider.number = MPVLib.getPropertyDouble("volume") ?: 100.0
+        dialog.show()
+    }
+
+    /**
+     * Subtitle style sheet: sub-font-size (10–100, mpv default 55),
+     * sub-border-size (0–10, default 3), sub-color (hex). Applied live
+     * on OK; mpv re-renders subtitles with the new style immediately.
+     */
+    private fun openSubStyleDialog(restoreState: StateRestoreCallback) {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_sub_style, null)
+        val fontSeek = view.findViewById<SeekBar>(R.id.subStyleFontSeek)
+        val fontValue = view.findViewById<TextView>(R.id.subStyleFontValue)
+        val borderSeek = view.findViewById<SeekBar>(R.id.subStyleBorderSeek)
+        val borderValue = view.findViewById<TextView>(R.id.subStyleBorderValue)
+        val colorGroup = view.findViewById<RadioGroup>(R.id.subStyleColorGroup)
+
+        val curSize = (MPVLib.getPropertyDouble("sub-font-size") ?: 55.0).roundToInt().coerceIn(10, 100)
+        val curBorder = (MPVLib.getPropertyDouble("sub-border-size") ?: 3.0).roundToInt().coerceIn(0, 10)
+        val curColor = MPVLib.getPropertyString("sub-color")?.uppercase() ?: "#FFFFFF"
+
+        val seekListener = { valueView: TextView, offset: Int ->
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    valueView.text = (p + offset).toString()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            }
+        }
+        fontSeek.progress = curSize - 10
+        fontValue.text = curSize.toString()
+        fontSeek.setOnSeekBarChangeListener(seekListener(fontValue, 10))
+        borderSeek.progress = curBorder
+        borderValue.text = curBorder.toString()
+        borderSeek.setOnSeekBarChangeListener(seekListener(borderValue, 0))
+
+        val colorIds = mapOf(
+            R.id.subColorWhite to "#FFFFFF",
+            R.id.subColorYellow to "#FFFF00",
+            R.id.subColorCyan to "#00FFFF",
+            R.id.subColorRed to "#FF5555"
+        )
+        colorGroup.check(colorIds.entries.firstOrNull { it.value == curColor }?.key
+            ?: R.id.subColorWhite)
+
+        with (AlertDialog.Builder(this)) {
+            setTitle(R.string.sub_style)
+            setView(view)
+            setPositiveButton(R.string.dialog_ok) { _, _ ->
+                MPVLib.setPropertyDouble("sub-font-size", (fontSeek.progress + 10).toDouble())
+                MPVLib.setPropertyDouble("sub-border-size", borderSeek.progress.toDouble())
+                colorIds[colorGroup.checkedRadioButtonId]?.let {
+                    MPVLib.setPropertyString("sub-color", it)
+                }
+            }
+            setNegativeButton(R.string.dialog_cancel) { dialog, _ -> dialog.cancel() }
+            setOnDismissListener { restoreState() }
+            create().show()
+        }
     }
 
     private fun cycleOrientation() {
@@ -1981,6 +2306,14 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     override fun eventProperty(property: String, value: Long) {
         if (psc.update(property, value))
             updateMediaSession()
+
+        if (property == "playlist-pos") {
+            // v1.1: keep the exact current-file string for the resume store
+            // when the user moves to another playlist entry.
+            MPVLib.getPropertyString("playlist/${value.toInt()}/filename")?.let {
+                currentFilePath = it
+            }
+        }
 
         if (!activityIsForeground) return
         eventUiHandler.post { eventPropertyUi(property, value) }

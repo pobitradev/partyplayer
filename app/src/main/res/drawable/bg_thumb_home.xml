@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thumbnail placeholder: dark surface shown until a MediaStore thumb loads (v1.1 home).
+     Loaded bitmaps are rounded in code (see MainScreenFragment.roundBitmap) so their
+     corners match this shape. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/astryx_bezel" />
+    <corners android:radius="12dp" />
+</shape>

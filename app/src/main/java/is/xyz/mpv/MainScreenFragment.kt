@@ -3,20 +3,47 @@ package `is`.xyz.mpv
 import `is`.xyz.filepicker.DocumentPickerFragment
 import `is`.xyz.mpv.preferences.PreferenceActivity
 import `is`.xyz.mpv.databinding.FragmentMainScreenBinding
+import `is`.xyz.mpv.databinding.ItemContinueHomeBinding
+import `is`.xyz.mpv.databinding.ItemFolderHomeBinding
+import `is`.xyz.mpv.databinding.ItemVideoHomeBinding
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.preference.PreferenceManager
+import android.provider.MediaStore
 import android.util.Log
+import android.util.LruCache
+import android.util.Size
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
     private lateinit var binding: FragmentMainScreenBinding
@@ -24,6 +51,7 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
     private lateinit var documentTreeOpener: ActivityResultLauncher<Uri?>
     private lateinit var filePickerLauncher: ActivityResultLauncher<Intent>
     private lateinit var playerLauncher: ActivityResultLauncher<Intent>
+    private lateinit var videoPermissionLauncher: ActivityResultLauncher<String>
 
     private var firstRun = false
     private var returningFromPlayer = false
@@ -32,9 +60,49 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
     private var prevData: String? = null
     private var lastPath = ""
 
+    // --- v1.1 home: video library -------------------------------------------
+    // RecyclerView is already on the classpath (upstream file picker uses it).
+    private enum class ViewMode { ALL, FOLDERS, FOLDER }
+
+    private data class VideoItem(
+        val id: Long,
+        val title: String,
+        /** MediaStore duration, milliseconds. */
+        val durationMs: Long,
+        val uri: Uri,
+        /** MediaStore bucket (folder) display name. */
+        val folder: String,
+        val dateAdded: Long
+    )
+
+    private data class FolderItem(val name: String, val count: Int, val cover: VideoItem)
+
+    private data class ResumeRow(val entry: ResumeStore.ResumeEntry, val video: VideoItem)
+
+    private val scanExecutor = Executors.newSingleThreadExecutor()
+    private val thumbExecutor = Executors.newFixedThreadPool(2)
+    private val thumbCache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
+    }
+
+    private var allVideos: List<VideoItem> = emptyList()
+    private var viewMode = ViewMode.ALL
+    private var currentFolder: String? = null
+
+    private val continueAdapter = ContinueAdapter()
+    private val videoAdapter = VideoAdapter()
+    private val folderAdapter = FolderAdapter()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         firstRun = savedInstanceState == null
+
+        videoPermissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted)
+                    refreshLibrary()
+                updatePermissionUI()
+            }
 
         documentTreeOpener = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
             it?.let { root ->
@@ -120,6 +188,35 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
             binding.settingsBtn.setOnLongClickListener { showDebugMenu(); true }
         }
 
+        // --- v1.1 home wiring ---
+        binding.continueList.layoutManager =
+            LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false)
+        binding.continueList.adapter = continueAdapter
+        binding.videoGrid.layoutManager = GridLayoutManager(requireContext(), 3)
+        binding.videoGrid.adapter = videoAdapter
+
+        // Watch Together is v1.2 — UI only in v1.1, no room logic.
+        binding.createPartyBtn.setOnClickListener { showPartySoon() }
+        binding.joinRoomBtn.setOnClickListener { showPartySoon() }
+
+        binding.foldersBtn.setOnClickListener {
+            when (viewMode) {
+                ViewMode.ALL -> viewMode = ViewMode.FOLDERS
+                ViewMode.FOLDERS -> viewMode = ViewMode.ALL
+                ViewMode.FOLDER -> viewMode = ViewMode.FOLDERS
+            }
+            updateVideoSection()
+        }
+        binding.permissionNote.setOnClickListener { requestVideoPermission() }
+
+        updatePermissionUI()
+        if (!hasVideoPermission() && !hasRememberedChoice()) {
+            // First run with nothing to restore: ask once so the library can fill in.
+            // (Skipped when a remembered choice exists — restoreChoice in onResume
+            // launches the file picker, and two permission/picker flows must not overlap.)
+            requestVideoPermission()
+        }
+
         onConfigurationChanged(view.resources.configuration)
     }
 
@@ -154,6 +251,14 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
         }
         firstRun = false
         returningFromPlayer = false
+        // Lists refresh every time we come back (e.g. after watching a video).
+        refreshLibrary()
+    }
+
+    override fun onDestroy() {
+        scanExecutor.shutdownNow()
+        thumbExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun saveChoice(type: String, data: String? = null) {
@@ -220,8 +325,338 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
         playerLauncher.launch(i)
     }
 
+    // --- v1.1 home: permissions ----------------------------------------------
+
+    private fun videoPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            Manifest.permission.READ_MEDIA_VIDEO
+        else
+            Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun hasVideoPermission(): Boolean =
+        ContextCompat.checkSelfPermission(requireContext(), videoPermission()) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestVideoPermission() {
+        videoPermissionLauncher.launch(videoPermission())
+    }
+
+    private fun hasRememberedChoice(): Boolean {
+        val remembered = PreferenceManager.getDefaultSharedPreferences(requireContext())
+            .getString("MainScreenFragment_remember", "") ?: ""
+        return remembered.isNotEmpty()
+    }
+
+    /** Denied => library sections hide, the Open row + explanatory note stay. Never crashes. */
+    private fun updatePermissionUI() {
+        val granted = hasVideoPermission()
+        binding.permissionNote.isVisible = !granted
+        binding.continueSection.isVisible = granted
+        binding.videosSection.isVisible = granted
+    }
+
+    private fun showPartySoon() {
+        Toast.makeText(requireContext(), R.string.home_party_v12, Toast.LENGTH_SHORT).show()
+    }
+
+    // --- v1.1 home: library scan ----------------------------------------------
+
+    private fun refreshLibrary() {
+        updatePermissionUI()
+        if (!hasVideoPermission())
+            return
+        val view = view ?: return
+        val appContext = requireContext().applicationContext
+        scanExecutor.execute {
+            val videos = scanVideos(appContext)
+            val rows = ResumeStore.load(appContext).mapNotNull { entry ->
+                val match = videos.firstOrNull { it.uri.toString() == entry.path }
+                if (match != null) ResumeRow(entry, match)
+                else resolveResumeEntry(appContext, entry)
+            }
+            view.post {
+                if (!isAdded)
+                    return@post
+                allVideos = videos
+                continueAdapter.submit(rows)
+                binding.continueEmpty.isVisible = rows.isEmpty()
+                binding.continueList.isVisible = rows.isNotEmpty()
+                updateVideoSection()
+            }
+        }
+    }
+
+    /** All videos on the device, newest first. Runs off the main thread. */
+    private fun scanVideos(context: Context): List<VideoItem> {
+        val projection = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Video.Media.DATE_ADDED
+        )
+        val out = ArrayList<VideoItem>()
+        try {
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection, null, null,
+                "${MediaStore.Video.Media.DATE_ADDED} DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val durCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val bucketCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    val uri = ContentUris.withAppendedId(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                    out.add(VideoItem(
+                        id,
+                        c.getString(nameCol) ?: "Video $id",
+                        c.getLong(durCol),
+                        uri,
+                        c.getString(bucketCol) ?: "Other",
+                        c.getLong(dateCol)
+                    ))
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaStore scan failed", e)
+        }
+        return out
+    }
+
+    /**
+     * A resume entry whose file is no longer in MediaStore (deleted/moved, or opened
+     * through a document tree). We can still show it if its content:// URI resolves
+     * to a display name; otherwise the entry is dropped from the row.
+     */
+    private fun resolveResumeEntry(context: Context, entry: ResumeStore.ResumeEntry): ResumeRow? {
+        val uri = Uri.parse(entry.path)
+        if (uri.scheme != "content")
+            return null
+        return try {
+            context.contentResolver.query(
+                uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val name = c.getString(0) ?: entry.path.substringAfterLast('/')
+                    // ResumeStore durations are seconds; VideoItem wants milliseconds.
+                    ResumeRow(entry, VideoItem(-1L, name, entry.duration.toLong() * 1000, uri, "", 0L))
+                } else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun foldersOf(videos: List<VideoItem>): List<FolderItem> {
+        val map = LinkedHashMap<String, MutableList<VideoItem>>()
+        for (v in videos)
+            map.getOrPut(v.folder) { ArrayList() }.add(v)
+        return map.map { (name, list) -> FolderItem(name, list.size, list.first()) }
+    }
+
+    private fun updateVideoSection() {
+        when (viewMode) {
+            ViewMode.ALL -> {
+                binding.videosTitle.setText(R.string.home_your_videos)
+                binding.foldersBtn.setText(R.string.home_folders)
+                binding.videoGrid.adapter = videoAdapter
+                videoAdapter.submit(allVideos.take(GRID_LIMIT))
+                binding.videosEmpty.isVisible = allVideos.isEmpty()
+                binding.videosMore.isVisible = allVideos.size > GRID_LIMIT
+                if (allVideos.size > GRID_LIMIT)
+                    binding.videosMore.text =
+                        getString(R.string.home_videos_more, GRID_LIMIT, allVideos.size)
+            }
+            ViewMode.FOLDERS -> {
+                binding.videosTitle.setText(R.string.home_folders)
+                binding.foldersBtn.setText(R.string.home_all_videos)
+                binding.videoGrid.adapter = folderAdapter
+                folderAdapter.submit(foldersOf(allVideos))
+                binding.videosEmpty.isVisible = allVideos.isEmpty()
+                binding.videosMore.isVisible = false
+            }
+            ViewMode.FOLDER -> {
+                binding.videosTitle.text = currentFolder
+                binding.foldersBtn.setText(R.string.home_folders)
+                binding.videoGrid.adapter = videoAdapter
+                val inFolder = allVideos.filter { it.folder == currentFolder }
+                videoAdapter.submit(inFolder)
+                binding.videosEmpty.isVisible = inFolder.isEmpty()
+                binding.videosMore.isVisible = false
+            }
+        }
+    }
+
+    // --- v1.1 home: thumbnails --------------------------------------------------
+
+    /** MediaStore thumbnail, rounded to match the tile corners. Null when unavailable. */
+    private fun loadThumbnailBitmap(video: VideoItem): Bitmap? {
+        val cr = requireContext().contentResolver
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cr.loadThumbnail(video.uri, Size(320, 180), null)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaStore.Video.Thumbnails.getThumbnail(
+                cr, video.id, MediaStore.Video.Thumbnails.MINI_KIND, null)
+        }
+    }
+
+    private fun loadThumb(video: VideoItem, target: ImageView) {
+        val key = video.uri.toString()
+        target.tag = key
+        target.setImageDrawable(null) // placeholder background shows through
+        thumbCache.get(key)?.let { target.setImageBitmap(it); return }
+        thumbExecutor.execute {
+            try {
+                val bmp = loadThumbnailBitmap(video) ?: return@execute
+                val rounded = roundBitmap(bmp, 12f * resources.displayMetrics.density)
+                thumbCache.put(key, rounded)
+                target.post { if (target.tag == key) target.setImageBitmap(rounded) }
+            } catch (e: Exception) {
+                // No thumbnail (SAF URI, corrupt file, thumb not generated yet) —
+                // the placeholder tile stays. Never crashes the list.
+            }
+        }
+    }
+
+    private fun roundBitmap(src: Bitmap, radiusPx: Float): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(
+            RectF(0f, 0f, src.width.toFloat(), src.height.toFloat()),
+            radiusPx, radiusPx, paint)
+        return out
+    }
+
+    private fun formatDurationMs(ms: Long): String = formatDurationSec(ms / 1000)
+
+    private fun formatDurationSec(totalSec: Long): String {
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%d:%02d", m, s)
+    }
+
+    // --- v1.1 home: adapters -----------------------------------------------------
+
+    private inner class ContinueAdapter : RecyclerView.Adapter<ContinueAdapter.ViewHolder>() {
+        private var items: List<ResumeRow> = emptyList()
+
+        fun submit(list: List<ResumeRow>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        inner class ViewHolder(val b: ItemContinueHomeBinding) : RecyclerView.ViewHolder(b.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val b = ItemContinueHomeBinding.inflate(
+                LayoutInflater.from(parent.context), parent, false)
+            return ViewHolder(b)
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            val row = items[position]
+            holder.b.title.text = row.video.title
+            holder.b.remaining.text = getString(
+                R.string.home_time_left,
+                formatDurationSec((row.entry.duration - row.entry.position).toLong()))
+            holder.b.progress.progress =
+                if (row.entry.duration > 0) row.entry.position * 1000 / row.entry.duration else 0
+            loadThumb(row.video, holder.b.thumb)
+            // NOTE: tapping resumes via the existing playFile(). Seeking to the saved
+            // position is the player agent's job (MPVActivity must honour it); until
+            // then playback starts from the beginning.
+            holder.b.root.setOnClickListener { playFile(row.entry.path) }
+            holder.b.root.setOnLongClickListener {
+                ResumeStore.remove(requireContext(), row.entry.path)
+                Toast.makeText(requireContext(), R.string.home_resume_removed, Toast.LENGTH_SHORT).show()
+                refreshLibrary()
+                true
+            }
+        }
+    }
+
+    private inner class VideoAdapter : RecyclerView.Adapter<VideoAdapter.ViewHolder>() {
+        private var items: List<VideoItem> = emptyList()
+
+        fun submit(list: List<VideoItem>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        inner class ViewHolder(val b: ItemVideoHomeBinding) : RecyclerView.ViewHolder(b.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val b = ItemVideoHomeBinding.inflate(
+                LayoutInflater.from(parent.context), parent, false)
+            return ViewHolder(b)
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            val video = items[position]
+            holder.b.title.text = video.title
+            if (video.durationMs > 0) {
+                holder.b.duration.isVisible = true
+                holder.b.duration.text = formatDurationMs(video.durationMs)
+            } else {
+                holder.b.duration.isVisible = false
+            }
+            loadThumb(video, holder.b.thumb)
+            holder.b.root.setOnClickListener { playFile(video.uri.toString()) }
+        }
+    }
+
+    private inner class FolderAdapter : RecyclerView.Adapter<FolderAdapter.ViewHolder>() {
+        private var items: List<FolderItem> = emptyList()
+
+        fun submit(list: List<FolderItem>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        inner class ViewHolder(val b: ItemFolderHomeBinding) : RecyclerView.ViewHolder(b.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val b = ItemFolderHomeBinding.inflate(
+                LayoutInflater.from(parent.context), parent, false)
+            return ViewHolder(b)
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            val folder = items[position]
+            holder.b.folderName.text = folder.name
+            holder.b.folderCount.text =
+                resources.getQuantityString(R.plurals.home_folder_count, folder.count, folder.count)
+            // Folder tiles keep the burgundy folder icon (no cover photo — the
+            // 40dp icon is tinted, so a bitmap thumb would come out burgundy).
+            holder.b.root.setOnClickListener {
+                currentFolder = folder.name
+                viewMode = ViewMode.FOLDER
+                updateVideoSection()
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "mpv"
+
+        /** Grid shows at most this many tiles (the grid lives inside a ScrollView,
+            so it cannot recycle off-screen rows — the cap bounds that cost). */
+        private const val GRID_LIMIT = 100
 
         // list of debug or testing activities that can be launched
         private val DEBUG_ACTIVITIES = arrayOf(

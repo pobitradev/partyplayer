@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <item name="primary" type="color">#722b72</item>
-    <item name="primary_dark" type="color">@color/primary</item>
-    <item name="accent" type="color">@color/primary</item>
+    <item name="primary" type="color">#7a2233</item>
+    <item name="primary_dark" type="color">#5c1a26</item>
+    <item name="accent" type="color">#7a2233</item>
+
+    <!-- Astryx theme tokens (v1.1): flat dark, burgundy is the only accent -->
+    <color name="astryx_bg">#1B1B1B</color>
+    <color name="astryx_surface">#262626</color>
+    <color name="astryx_bezel">#3d3d3d</color>
+    <color name="astryx_text">#f5f5f5</color>
+    <color name="astryx_muted">#9a9a9a</color>
+    <color name="good">#3fb96f</color>
 
     <color name="tint_normal">#ffffff</color>
     <color name="tint_disabled">#3c3c3c</color>
@@ -12,7 +20,7 @@
     <color name="alpha12pct">#1e000000</color>
 
     <color name="tint_btn_bg_nofocus">#00000000</color>
-    <color name="tint_btn_bg_focused">#807F7FB2</color>
+    <color name="tint_btn_bg_focused">#807A2233</color>
 
     <color name="tint_seekbar_bg">#8A8A8A</color>
 

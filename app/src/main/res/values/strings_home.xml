@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Party Player v1.1 home-screen strings.
+  New strings for the home screen live ONLY here (do not add to strings.xml).
+-->
+<resources>
+    <string name="home_watch_together">Watch Together</string>
+    <string name="home_watch_together_sub">Video call + audio call, movie plays in sync for both of you</string>
+    <string name="home_create_room">Create Party Room</string>
+    <string name="home_join_room">Join Room</string>
+    <string name="home_room_note">Room link + 6-digit passkey — just for the two of you</string>
+    <string name="home_party_v12">Watch Together arrives in v1.2</string>
+
+    <string name="home_continue">Continue Watching</string>
+    <string name="home_continue_empty">Nothing to resume yet — play a video and it will pick up here.</string>
+    <string name="home_time_left">%1$s left</string>
+    <string name="home_resume_removed">Removed from Continue Watching</string>
+
+    <string name="home_your_videos">Your Videos</string>
+    <string name="home_folders">Folders</string>
+    <string name="home_all_videos">All videos</string>
+    <string name="home_videos_empty">No videos found on this device yet.</string>
+    <string name="home_videos_more">Showing the %1$d newest of %2$d videos — open a folder to browse the rest.</string>
+    <plurals name="home_folder_count">
+        <item quantity="one">%1$d video</item>
+        <item quantity="other">%1$d videos</item>
+    </plurals>
+
+    <string name="home_open_file">Open File</string>
+    <string name="home_open_folder">Open Folder</string>
+    <string name="home_paste_link">Paste Link</string>
+
+    <string name="home_permission_denied">Party Player can\'t see your videos yet — tap here to allow video access, or open a file below.</string>
+</resources>

@@ -6,6 +6,8 @@ on:
 
 jobs:
   linux:
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

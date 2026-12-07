@@ -71,15 +71,21 @@ def draw_banner():
 def main():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     res = os.path.join(root, "app", "src", "main", "res")
+    # The repo is pushed as text, so the mipmap dirs may not exist on
+    # a fresh checkout (their only contents, the PNGs, are generated
+    # by this script) — create them instead of assuming they are there.
     for d, size in LEGACY:
         out = os.path.join(res, "mipmap-" + d, "mpv_launcher_icon.png")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
         draw_icon(size).save(out, "PNG")
         print("wrote", out)
     for d, size in FOREGROUND:
         out = os.path.join(res, "mipmap-" + d, "mpv_launcher_foreground.png")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
         draw_icon(size).save(out, "PNG")
         print("wrote", out)
     banner = os.path.join(res, "mipmap-xhdpi", "ic_banner.png")
+    os.makedirs(os.path.dirname(banner), exist_ok=True)
     draw_banner().save(banner, "PNG")
     print("wrote", banner)
 
